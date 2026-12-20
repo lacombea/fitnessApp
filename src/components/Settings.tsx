@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { exportAll, importAll } from '../lib/db'
 import MovementsScreen from '../screens/MovementsScreen'
 import Sheet from './Sheet'
+import SyncPanel from './SyncPanel'
 import VariablesSheet from './VariablesSheet'
 
 export default function Settings({ onClose }: { onClose: () => void }) {
@@ -34,7 +35,8 @@ export default function Settings({ onClose }: { onClose: () => void }) {
   return (
     <Sheet title="Données" onClose={onClose}>
       <div className="space-y-4 px-4 py-5">
-        <div className="space-y-2">
+        <SyncPanel />
+        <div className="space-y-2 pt-2">
           <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Personnalisation</div>
           <button className={btn} onClick={() => setPanel('movements')}>
             Catalogue de mouvements et familles
@@ -45,8 +47,8 @@ export default function Settings({ onClose }: { onClose: () => void }) {
         </div>
         <div className="pt-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Sauvegarde</div>
         <p className="text-sm text-slate-400">
-          Tes données restent sur ce téléphone. Exporte une sauvegarde pour les retrouver sur ton prochain
-          téléphone, en attendant la synchronisation.
+          Une sauvegarde de secours en fichier, indépendante de la synchronisation : utile avant de changer
+          d'appareil ou de vider les données du navigateur.
         </p>
         <button className={btn} onClick={doExport}>
           Exporter une sauvegarde

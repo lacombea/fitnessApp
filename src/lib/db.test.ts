@@ -76,3 +76,37 @@ describe('sauvegarde', () => {
     await expect(importAll({ foo: 1 }, fresh())).rejects.toThrow()
   })
 })
+
+import Dexie from 'dexie'
+import { loadStarter } from './db'
+
+describe('migration et catalogue à la demande', () => {
+  it('reprend les drapeaux locaux de l’ancienne table meta dans $local', async () => {
+    const name = 'migr-test'
+    const old = new Dexie(name)
+    old.version(3).stores({
+      families: 'id, order, updatedAt',
+      movements: 'id, familyId, name, updatedAt',
+      meta: 'key',
+      variables: 'id, field, updatedAt',
+      sessions: 'id, updatedAt',
+      workouts: 'id, sessionId, startedAt, finishedAt, updatedAt'
+    })
+    await old.open()
+    await old.table('meta').put({ key: 'seeded', value: true })
+    old.close()
+    const d = new AppDB(name)
+    expect((await d.$local.get('seeded'))?.value).toBe(true)
+    expect(d.tables.map((t) => t.name)).not.toContain('meta')
+  })
+
+  it('le catalogue de départ ne se charge que sur une base vide, sans doublons', async () => {
+    const d = fresh()
+    expect(await loadStarter(d)).toBe('loaded')
+    const n = await d.movements.count()
+    expect(n).toBeGreaterThan(0)
+    expect(await d.variables.count()).toBe(3)
+    expect(await loadStarter(d)).toBe('not-empty')
+    expect(await d.movements.count()).toBe(n)
+  })
+})

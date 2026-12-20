@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { db } from '../lib/db'
+import { db, loadStarter } from '../lib/db'
+import { useSyncStatus } from '../lib/useSync'
 import { EQUIPMENT_LABEL, FIELD_META, type Movement } from '../lib/types'
 import MovementForm from '../components/MovementForm'
 
@@ -9,6 +10,7 @@ type Editing = { movement?: Movement; familyId?: string } | null
 export default function MovementsScreen({ onBack }: { onBack: () => void }) {
   const families = useLiveQuery(() => db.families.orderBy('order').filter((f) => !f.deleted).toArray(), [])
   const movements = useLiveQuery(() => db.movements.filter((m) => !m.deleted).toArray(), [])
+  const sync = useSyncStatus()
   const [query, setQuery] = useState('')
   const [editing, setEditing] = useState<Editing>(null)
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
@@ -59,6 +61,28 @@ export default function MovementsScreen({ onBack }: { onBack: () => void }) {
       <main className="flex-1 overflow-y-auto px-4 pb-28 pt-3">
         {!families || !movements ? (
           <p className="py-10 text-center text-slate-500">Chargement…</p>
+        ) : families.length === 0 ? (
+          <div className="space-y-3 rounded-2xl border border-dashed border-slate-700 p-5 text-center">
+            <p className="font-medium">Ton catalogue est vide.</p>
+            {sync.loggedIn && sync.label !== 'in-sync' ? (
+              <p className="text-sm text-slate-400">Synchronisation en cours : tes mouvements vont arriver.</p>
+            ) : (
+              <>
+                <p className="text-sm text-slate-400">
+                  {sync.loggedIn
+                    ? 'Rien à récupérer depuis tes autres appareils. '
+                    : 'Si tu as déjà un compte de synchro, connecte-toi d’abord depuis ⚙ pour récupérer tes mouvements. '}
+                  Sinon, tu peux partir d’un catalogue d’exemple, modifiable librement.
+                </p>
+                <button
+                  onClick={() => loadStarter()}
+                  className="h-12 w-full rounded-xl bg-sky-500 font-semibold text-slate-950 active:bg-sky-400"
+                >
+                  Charger le catalogue de départ
+                </button>
+              </>
+            )}
+          </div>
         ) : groups.length === 0 ? (
           <p className="py-10 text-center text-slate-500">Aucun résultat.</p>
         ) : (

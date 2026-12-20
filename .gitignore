@@ -1,3 +1,5 @@
 node_modules
 dist
 *.local
+# clé d'administration Dexie Cloud : JAMAIS dans le dépôt
+dexie-cloud.key

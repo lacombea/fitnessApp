@@ -37,3 +37,12 @@ ouvre l'URL dans Chrome Android, puis menu ⋮ > « Installer l'application ».
 - Pendant la création d'une séance : « Historique récent » dans l'éditeur d'exercice + repère de charge (basé sur les reps prévues réussies et le ressenti — simple repère, pas une consigne).
 - Pendant la séance : « Voir l'évolution » sur chaque étape.
 - Le catalogue de mouvements et les références sont dans ⚙ (paramètres).
+
+## Synchronisation (v5, Dexie Cloud)
+- Base : `src/lib/syncConfig.ts` (adresse publique). Le fichier `dexie-cloud.key` (clé d'administration) ne doit JAMAIS être envoyé sur GitHub (il est dans .gitignore).
+- Autoriser chaque adresse d'où l'app est servie, une seule fois, depuis le dossier où `dexie-cloud.key` existe :
+      npx dexie-cloud whitelist https://lacombea.github.io
+      npx dexie-cloud whitelist http://localhost:5173
+- Dans l'app : ⚙ > « Se connecter pour synchroniser » (code reçu par email). Mêmes données sur tous les appareils connectés avec le même email ; l'app reste utilisable hors ligne.
+- Le catalogue de départ n'est plus chargé automatiquement (sinon doublons entre appareils) : bouton dans ⚙ > Catalogue quand il est vide.
+- Les données sont propres à chaque adresse (github.io, localhost…) tant qu'on n'est pas connecté.

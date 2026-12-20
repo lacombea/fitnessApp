@@ -1,5 +1,7 @@
 import Dexie, { type Table } from 'dexie'
+import dexieCloud from 'dexie-cloud-addon'
 import { SEED_CATALOG } from './catalog'
+import { DATABASE_URL } from './syncConfig'
 import type { Family, Movement, Session, Variable, Workout } from './types'
 
 interface Meta {
@@ -10,13 +12,14 @@ interface Meta {
 export class AppDB extends Dexie {
   families!: Table<Family, string>
   movements!: Table<Movement, string>
-  meta!: Table<Meta, string>
+  /** données locales à l'appareil (jamais synchronisées : le préfixe $ l'indique à Dexie Cloud) */
+  $local!: Table<Meta, string>
   variables!: Table<Variable, string>
   sessions!: Table<Session, string>
   workouts!: Table<Workout, string>
 
-  constructor(name = 'sport-tracker') {
-    super(name)
+  constructor(name = 'sport-tracker', cloud = false) {
+    super(name, cloud ? { addons: [dexieCloud] } : {})
     this.version(1).stores({
       families: 'id, order, updatedAt',
       movements: 'id, familyId, name, updatedAt',
@@ -37,17 +40,48 @@ export class AppDB extends Dexie {
       sessions: 'id, updatedAt',
       workouts: 'id, sessionId, startedAt, finishedAt, updatedAt'
     })
+    // v4 : les drapeaux locaux passent dans une table $local, exclue de la synchro
+    this.version(4)
+      .stores({
+        families: 'id, order, updatedAt',
+        movements: 'id, familyId, name, updatedAt',
+        meta: 'key',
+        $local: 'key',
+        variables: 'id, field, updatedAt',
+        sessions: 'id, updatedAt',
+        workouts: 'id, sessionId, startedAt, finishedAt, updatedAt'
+      })
+      .upgrade(async (tx) => {
+        const old = await tx.table('meta').toArray()
+        if (old.length) await tx.table('$local').bulkPut(old)
+      })
+    this.version(5).stores({
+      families: 'id, order, updatedAt',
+      movements: 'id, familyId, name, updatedAt',
+      meta: null,
+      $local: 'key',
+      variables: 'id, field, updatedAt',
+      sessions: 'id, updatedAt',
+      workouts: 'id, sessionId, startedAt, finishedAt, updatedAt'
+    })
   }
 }
 
-export const db = new AppDB()
+// La synchro n'existe que dans le navigateur ; les tests utilisent une base sans addon.
+export const db = new AppDB('sport-tracker', typeof window !== 'undefined')
+// requireAuth:false => l'app marche hors ligne et sans compte ; on se connecte quand on veut.
+if (typeof window !== 'undefined') db.cloud.configure({ databaseUrl: DATABASE_URL, requireAuth: false })
 
 export const newId = () => crypto.randomUUID()
 
-/** Remplit le catalogue de départ au tout premier lancement uniquement. */
-export async function seedIfNeeded(d: AppDB = db): Promise<void> {
-  await d.transaction('rw', d.families, d.movements, d.meta, async () => {
-    if (await d.meta.get('seeded')) return
+/**
+ * Remplit le catalogue de départ. Sans `force`, seulement s'il n'a jamais été chargé.
+ * N'est plus appelé automatiquement : avec la synchro, un nouvel appareil recevrait des
+ * doublons. L'utilisateur le déclenche lui-même (voir loadStarter).
+ */
+export async function seedIfNeeded(d: AppDB = db, force = false): Promise<void> {
+  await d.transaction('rw', d.families, d.movements, d.$local, async () => {
+    if (!force && (await d.$local.get('seeded'))) return
     const now = Date.now()
     let order = 0
     for (const fam of SEED_CATALOG) {
@@ -57,7 +91,7 @@ export async function seedIfNeeded(d: AppDB = db): Promise<void> {
         await d.movements.add({ id: newId(), familyId, updatedAt: now, ...m })
       }
     }
-    await d.meta.put({ key: 'seeded', value: true })
+    await d.$local.put({ key: 'seeded', value: true })
   })
 }
 
@@ -94,12 +128,12 @@ const DEFAULT_VARIABLES: Array<Pick<Variable, 'name' | 'field'>> = [
   { name: 'Allure de course ski', field: 'pace500' }
 ]
 
-export async function seedVariablesIfNeeded(d: AppDB = db): Promise<void> {
-  await d.transaction('rw', d.variables, d.meta, async () => {
-    if (await d.meta.get('seeded-variables')) return
+export async function seedVariablesIfNeeded(d: AppDB = db, force = false): Promise<void> {
+  await d.transaction('rw', d.variables, d.$local, async () => {
+    if (!force && (await d.$local.get('seeded-variables'))) return
     const now = Date.now()
     for (const v of DEFAULT_VARIABLES) await d.variables.add({ id: newId(), updatedAt: now, ...v })
-    await d.meta.put({ key: 'seeded-variables', value: true })
+    await d.$local.put({ key: 'seeded-variables', value: true })
   })
 }
 
@@ -141,6 +175,15 @@ export async function duplicateSession(id: string, d: AppDB = db): Promise<strin
   })
   await d.sessions.add(copy)
   return copy.id
+}
+
+/** Bouton « Charger le catalogue de départ » : uniquement sur une base vide. */
+export async function loadStarter(d: AppDB = db): Promise<'loaded' | 'not-empty'> {
+  const [fams, vars] = await Promise.all([d.families.count(), d.variables.count()])
+  if (fams > 0) return 'not-empty'
+  await seedIfNeeded(d, true)
+  if (vars === 0) await seedVariablesIfNeeded(d, true)
+  return 'loaded'
 }
 
 // --- Séances réalisées ---
@@ -190,7 +233,7 @@ export async function importAll(data: unknown, d: AppDB = db): Promise<{ familie
   let ses = 0
   let vr = 0
   let wk = 0
-  await d.transaction('rw', [d.families, d.movements, d.meta, d.variables, d.sessions, d.workouts], async () => {
+  await d.transaction('rw', [d.families, d.movements, d.$local, d.variables, d.sessions, d.workouts], async () => {
     for (const fam of b.families!) {
       const cur = await d.families.get(fam.id)
       if (!cur || cur.updatedAt < fam.updatedAt) {
@@ -227,8 +270,8 @@ export async function importAll(data: unknown, d: AppDB = db): Promise<{ familie
       }
     }
     // une base restaurée ne doit pas être re-remplie par le catalogue de départ
-    await d.meta.put({ key: 'seeded', value: true })
-    await d.meta.put({ key: 'seeded-variables', value: true })
+    await d.$local.put({ key: 'seeded', value: true })
+    await d.$local.put({ key: 'seeded-variables', value: true })
   })
   return { families: f, movements: m, sessions: ses, variables: vr, workouts: wk }
 }
